@@ -34,7 +34,7 @@ kubectl -n uno-import exec "$P" -c api -- sh -c \
 - `datacat: not_found` is TRANSIENT (404 on one exit, 200 on another). Never add it to `PERMANENT`, that fails recoverable jobs instantly. The character page loading proves nothing, the API is a separate path.
 - The URL in a `not_found` error is the PAGE the evaluate ran on, not the API path that 404d.
 - Never shorten `HEALTH_VPN_DURATION_INITIAL`. 15s restarts OpenVPN mid negotiation and manufactures the outage.
-- gluetun dials PIA through its `custom` provider, not the PIA provider, whose hardcoded server list went stale twice in November 2026 (`TLS handshake failed`, then `no egress`). `start.sh` in the `uno-import-pia` ConfigMap resolves `nl-amsterdam.privacy.network` on every start and writes the IP into `netherlands.ovpn` (custom rejects a hostname on `remote`). If handshakes fail, check the hostname resolves and refresh from `https://www.privateinternetaccess.com/openvpn/openvpn-strong.zip`. A rotate (`PUT /v1/vpn/status`) reuses the server picked at container start.
+- gluetun dials PIA through its `custom` provider, not the PIA provider, whose hardcoded server list went stale twice in November 2026 (`TLS handshake failed`, then `no egress`). `start.sh` in the `uno-import-pia` ConfigMap resolves `nl-amsterdam.privacy.network` on every start through cluster DNS by address (`10.43.0.10`, since gluetun points the pod's shared resolv.conf at its own 127.0.0.1, dead on a restart) and writes the IP into `netherlands.ovpn` (custom rejects a hostname on `remote`). If handshakes fail, check the hostname resolves and refresh from `https://www.privateinternetaccess.com/openvpn/openvpn-strong.zip`. A rotate (`PUT /v1/vpn/status`) reuses the server picked at container start.
 
 ## Invariants
 

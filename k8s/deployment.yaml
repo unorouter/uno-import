@@ -39,7 +39,12 @@ data:
   start.sh: |
     #!/bin/sh
     set -e
-    IP=$(nslookup nl-amsterdam.privacy.network | awk '/^Address/ && $NF !~ /[:#]/ {print $NF}' | shuf -n1)
+    # Cluster DNS by address: gluetun rewrites the pod's shared resolv.conf to 127.0.0.1,
+    # where nothing listens on a restart, so every restart failed until the pod was replaced.
+    for i in 1 2 3 4 5; do
+      IP=$(nslookup nl-amsterdam.privacy.network 10.43.0.10 | awk '/^Address/ && $NF !~ /[:#]/ {print $NF}' | shuf -n1)
+      [ -n "$IP" ] && break; sleep 3
+    done
     [ -n "$IP" ] || { echo "cannot resolve nl-amsterdam.privacy.network"; exit 1; }
     echo "PIA endpoint $IP"
     sed "s/^remote .*/remote $IP 1197/" /pia/netherlands.ovpn > /tmp/custom.conf
