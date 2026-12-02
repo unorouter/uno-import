@@ -242,7 +242,7 @@ spec:
         - name: api
           # pinned by build-local.sh; ArgoCD rolls it out. Never :latest, a
           # floating tag never changes the manifest so no deploy happens.
-          image: ghcr.io/unorouter/uno-import:4641831ebfc30c374184c3b2b254d051a347512f@sha256:a8e3ba47c160fac1c2bbf4b4b3792f2765988f2d064b15aafba3183b5ee6927c
+          image: ghcr.io/unorouter/uno-import:2b859e3f5a6ee355afe4e98e1849417671135a32@sha256:08ea1e5e914f732dae229f2cfc5f5c436375aa95d89801dbce22047e22821568
           env:
             - name: API_TOKEN
               valueFrom:
