@@ -77,7 +77,7 @@ const ATTEMPTS_PER_PAGE = 8;
 // Failures that are the upstream's answer rather than the exit's, so a reroll
 // cannot change them.
 const PERMANENT =
-  /^(datacat: (character not indexed|downloads disabled by creator|creator account dormant)|janitorai: (lorebook has no importable|script is empty))/;
+  /^(datacat: (character not indexed|downloads disabled by creator|creator account dormant)|janitorai: (lorebook has no importable|script is empty)|(\w+: )?no character id in url)/;
 
 // Swapping tabs alone did not hold memory: on 2026-11-04 the container went from
 // 436MB to its 3Gi limit in an hour of SUCCESSFUL jobs (the swap above only ran
