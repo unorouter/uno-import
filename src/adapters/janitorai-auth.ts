@@ -181,6 +181,28 @@ async function fetchMeta(
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
+// The recovered persona block repeats the description the card already has;
+// whitespace differs between the two, so the match ignores it.
+function withoutText(text: string, part: string): string {
+  const needle = part.replace(/\s+/g, " ").trim();
+  if (needle.length < 200) return text;
+  let flat = "";
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ws = /\s/.test(text[i]!);
+    if (ws && (flat === "" || flat.endsWith(" "))) continue;
+    flat += ws ? " " : text[i];
+    at.push(i);
+  }
+  const start = flat.indexOf(needle);
+  if (start < 0) return text;
+  const from = at[start]!;
+  const to = at[start + needle.length - 1]! + 1;
+  return (text.slice(0, from) + text.slice(to))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 // Every read endpoint strips a hidden definition and a private lorebook alike,
 // and both survive only in the prompt JanitorAI assembles for a proxy.
 async function completeCard(
@@ -281,7 +303,8 @@ async function completeCard(
   if (got?.greeting && !str(data.first_mes)) data.first_mes = got.greeting;
   if (!got || !proxy) return withheld();
   if (hidden) {
-    if (got.personality) data.personality = got.personality;
+    if (got.personality)
+      data.personality = withoutText(got.personality, str(data.description));
     if (got.scenario) data.scenario = got.scenario;
     if (got.examples) data.mes_example = got.examples;
   }
