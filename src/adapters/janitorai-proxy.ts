@@ -124,7 +124,7 @@ const setupScript = (id: string, token: string) => `(async () => {
       // user message, not in the system prompt. The probe is cut out of it.
       const rest = msgs
         .filter((m) => m !== sys && typeof m.content === "string")
-        .map((m) => m.content.split(text).join(""))
+        .map((m) => m.content.split(text).join("").replace(/<\/?context>/g, ""))
         .join("\\n");
       return JSON.stringify({ status: 200, prompt: (sys?.content || "") + "\\n" + rest });
     },
