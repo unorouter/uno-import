@@ -388,6 +388,15 @@ export async function fetchJanitorCard(
   // Recovering a hidden definition or private lorebook goes through the proxy
   // prompt, which needs a session; without one the public fields still import.
   if (!token && (await ensureJanitorLogin(page))) token = await bearer(page);
-  if (token) await completeCard(page, id, token, meta, card);
+  // The anonymous answer leaves private lorebooks out of `scripts`, so the
+  // recovery would see none to look for.
+  if (token)
+    await completeCard(
+      page,
+      id,
+      token,
+      (await fetchMeta(page, id, token)) ?? meta,
+      card,
+    );
   return card;
 }
