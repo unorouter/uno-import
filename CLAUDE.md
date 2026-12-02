@@ -60,5 +60,6 @@ Private lorebooks come back the same way.
 
 - One prompt is a random draw. Entries fire by keyword and chance under a per prompt cap, even with no keywords. Only many prompts separate the definition (in every prompt) from entries (lines that come and go together). Keys never reach the prompt, they are read off each entry's heading.
 - Entries also land after `</example_dialogs>`, outside every block.
+- Since late November 2026 `/generateAlpha` returns triggered entries in a separate `user` message starting `<context>`, not in the system prompt. Reading only the system message gives identical prompts and 0 entries. `janitorai-proxy.ts` reads every message and cuts the probe text out.
 - `/generateAlpha` is rate limited per account (a burst of about 6, then one per 2s, then 429 `RATE_LIMIT_EXCEEDED`). Recovery paces at 2.1s. Never parallelize it.
 - The prompt writes the account's persona name wherever the definition says `{{user}}`. Recovery sends a placeholder name and maps it back.

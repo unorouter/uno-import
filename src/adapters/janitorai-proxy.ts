@@ -116,10 +116,17 @@ const setupScript = (id: string, token: string) => `(async () => {
       });
       if (!g.ok) return JSON.stringify({ status: g.status });
       const body = await g.json();
-      const sys = (body.messages || []).find(
+      const msgs = body.messages || [];
+      const sys = msgs.find(
         (m) => m.role === "system" || /Persona>/.test(m.content || ""),
       );
-      return JSON.stringify({ status: 200, prompt: sys?.content || "" });
+      // Since late Nov 2026 triggered entries arrive in a separate "<context>"
+      // user message, not in the system prompt. The probe is cut out of it.
+      const rest = msgs
+        .filter((m) => m !== sys && typeof m.content === "string")
+        .map((m) => m.content.split(text).join(""))
+        .join("\\n");
+      return JSON.stringify({ status: 200, prompt: (sys?.content || "") + "\\n" + rest });
     },
   };
   return JSON.stringify({ greeting: typeof opener?.message === "string" ? opener.message : null });
