@@ -2,6 +2,7 @@ import { cors } from "@elysiajs/cors";
 import { fromTypes, openapi } from "@elysiajs/openapi";
 import { Elysia } from "elysia";
 import { debugRoutes } from "./api/routes/debug.routes";
+import { diagRoutes } from "./api/routes/diag.routes";
 import { jobsRoutes } from "./api/routes/jobs.routes";
 import { startWorker } from "./worker/loop";
 
@@ -64,6 +65,7 @@ export const app = new Elysia()
   })
   .use(jobsRoutes)
   .use(debugRoutes)
+  .use(diagRoutes)
   .listen(4000, () => console.log("[api] listening on :4000"));
 
 void startWorker().catch((e) => {

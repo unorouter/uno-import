@@ -4,13 +4,10 @@ Bun plus Elysia worker that turns a character site URL into a uniform card. ONE 
 
 ## Debugging a job, in order
 
-1. Egress. `{"public_ip":""}` plus `000` means the tunnel is up but carries nothing, and EVERY job fails with "navigation failed" while the pod looks Running and `/api/health` answers 200. These checks and step 3 need the pod's own network, which no Teleport route reaches yet, so they are the one sanctioned exec here (a diagnostics endpoint on the API would retire them).
+1. Egress. `{"public_ip":""}` plus `000` means the tunnel is up but carries nothing, and EVERY job fails with "navigation failed" while the pod looks Running and `/api/health` answers 200. `/api/diag` runs these checks from inside the pod (VPN exit IP, datacat status through the tunnel, the worker Chrome's open tabs), behind the API token and only through Teleport.
 
 ```bash
-export KUBECONFIG=~/.kube/teleport-unorouter.yaml
-P=$(kubectl -n uno-import get pod -l app=uno-import -o jsonpath='{.items[0].metadata.name}')
-kubectl -n uno-import exec "$P" -c vpn -- sh -c 'wget -qO- --timeout=8 http://127.0.0.1:8000/v1/publicip/ip'
-kubectl -n uno-import exec "$P" -c api -- sh -c 'curl -s -o /dev/null -w "%{http_code}\n" -m 20 https://datacat.run/fresh'
+curl -s -H "Authorization: Bearer $(bao kv get -mount=secret -field=API_TOKEN uno-import-env)" http://127.0.0.1:14100/api/diag | jq
 ```
 
 2. Starved, not broken. A job `queued` for minutes is usually behind someone else's job. Compare the character ids in the log with yours.
@@ -20,12 +17,7 @@ curl -s http://127.0.0.1:14100/api/health   # Teleport route `uno-import`, user 
 logcli query --since 30m --limit 20 '{namespace="uno-import", container="api"}'   # Loki, never kubectl logs
 ```
 
-3. Drive the live browser. The CDP port is in the profile's `DevToolsActivePort`. Run an in-page `fetch` there to tell "datacat rejected us" from "our own page died".
-
-```bash
-kubectl -n uno-import exec "$P" -c api -- sh -c \
-  'PORT=$(head -1 /profile/DevToolsActivePort); curl -s 127.0.0.1:$PORT/json | tr "," "\n" | grep url'
-```
+3. The live browser. `/api/diag` lists the worker Chrome's targets (`browser.targets`), which tells "datacat rejected us" from "our own page died".
 
 `Inspected target navigated or closed` and `Runtime.evaluate timed out` ARE the bug. datacat's 18+ gate navigates the tab away when its Exit button is clicked. `evaluateOnNewDocument` presets `age_gate_ok` to stop it. If these errors return, check the site still reads that flag.
 
