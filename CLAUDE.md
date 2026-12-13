@@ -4,7 +4,7 @@ Bun plus Elysia worker that turns a character site URL into a uniform card. ONE 
 
 ## Debugging a job, in order
 
-1. Egress. `{"public_ip":""}` plus `000` means the tunnel is up but carries nothing, and EVERY job fails with "navigation failed" while the pod looks Running and `/api/health` answers 200.
+1. Egress. `{"public_ip":""}` plus `000` means the tunnel is up but carries nothing, and EVERY job fails with "navigation failed" while the pod looks Running and `/api/health` answers 200. These checks and step 3 need the pod's own network, which no Teleport route reaches yet, so they are the one sanctioned exec here (a diagnostics endpoint on the API would retire them).
 
 ```bash
 export KUBECONFIG=~/.kube/teleport-unorouter.yaml
@@ -16,8 +16,8 @@ kubectl -n uno-import exec "$P" -c api -- sh -c 'curl -s -o /dev/null -w "%{http
 2. Starved, not broken. A job `queued` for minutes is usually behind someone else's job. Compare the character ids in the log with yours.
 
 ```bash
-kubectl -n uno-import exec "$P" -c api -- sh -c 'curl -s localhost:4000/api/health'
-kubectl -n uno-import logs "$P" -c api --tail 20
+curl -s http://127.0.0.1:14100/api/health   # Teleport route `uno-import`, user unit tsh-uno-import
+logcli query --since 30m --limit 20 '{namespace="uno-import", container="api"}'   # Loki, never kubectl logs
 ```
 
 3. Drive the live browser. The CDP port is in the profile's `DevToolsActivePort`. Run an in-page `fetch` there to tell "datacat rejected us" from "our own page died".
