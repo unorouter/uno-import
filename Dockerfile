@@ -13,15 +13,21 @@ RUN bun build --compile --production --target=bun-linux-$([ "$TARGETARCH" = arm6
 
 # Runtime: one compiled binary, no bun, no node_modules. Not distroless: this drives
 # a REAL chrome under xvfb (the challenge these sites serve is what a stock headless
-# build gets caught by), and Chrome's package only exists for amd64.
+# build gets caught by). Google ships Chrome for amd64 only, so arm64 gets Debian's
+# Chromium, which browser.ts already falls back to.
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS prod
+ARG TARGETARCH
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
       wget curl gnupg ca-certificates xvfb dumb-init \
-  && wget -q -O /etc/apt/keyrings/google.asc https://dl-ssl.google.com/linux/linux_signing_key.pub \
-  && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google.asc] https://dl.google.com/linux/chrome/deb/ stable main" \
-       > /etc/apt/sources.list.d/google-chrome.list \
-  && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable \
+  && if [ "$TARGETARCH" = arm64 ]; then \
+       apt-get install -y --no-install-recommends chromium; \
+     else \
+       wget -q -O /etc/apt/keyrings/google.asc https://dl-ssl.google.com/linux/linux_signing_key.pub \
+       && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google.asc] https://dl.google.com/linux/chrome/deb/ stable main" \
+            > /etc/apt/sources.list.d/google-chrome.list \
+       && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable; \
+     fi \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /app/uno-import ./uno-import

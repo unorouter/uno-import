@@ -17,15 +17,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One NATIVE runner per arch (no QEMU). Each pushes by digest only; the manifest
+  # job stitches the multi-arch tag.
   build:
-    # The Dockerfile installs Google Chrome, which requires amd64.
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -40,14 +49,54 @@ jobs:
         id: build
         with:
           context: .
-          platforms: linux/amd64
-          push: true
-          tags: ghcr.io/unorouter/uno-import:${{ github.sha }}
-          cache-from: type=gha,scope=uno-import-amd64
-          cache-to: type=gha,mode=max,scope=uno-import-amd64
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=ghcr.io/unorouter/uno-import,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=uno-import-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=uno-import-${{ matrix.arch }}
+      - name: Export digest
+        run: |
+          mkdir -p /tmp/digests
+          echo "${{ steps.build.outputs.digest }}" > "/tmp/digests/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create + push manifest list
+        id: manifest
+        run: |
+          set -euo pipefail
+          IMAGE=ghcr.io/unorouter/uno-import
+          REFS=""
+          for f in /tmp/digests/*; do REFS="$REFS $IMAGE@$(cat "$f")"; done
+          docker buildx imagetools create -t "$IMAGE:${{ github.sha }}" $REFS
+          D=$(docker buildx imagetools inspect "$IMAGE:${{ github.sha }}" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$D" == sha256:* ]] || { echo "::error::no manifest digest"; exit 1; }
+          echo "digest=$D" >> "$GITHUB_OUTPUT"
 
   deploy:
-    needs: build
+    needs: manifest
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -59,7 +108,7 @@ jobs:
       - name: Pin image for ArgoCD
         env:
           IMAGE_SHA: ${{ github.sha }}
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.manifest.outputs.digest }}
         run: |
           set -euo pipefail
           file=k8s/deployment.yaml
