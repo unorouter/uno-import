@@ -21,6 +21,9 @@ const QUIET_STOP = 8;
 const CONTEXT_TOKENS = 1_000_000;
 
 const PROBE_WORDS = 80;
+// A huge card answers each probe in about 18s, so 60 probes outran the job's
+// 15 minute deadline and the whole import failed with every entry already found.
+const PROBE_BUDGET_MS = 9 * 60_000;
 // Stands in for the importing account's persona name, which JanitorAI writes
 // wherever the definition says {{user}}.
 const USER = "UNOIMPORTUSER";
@@ -443,7 +446,12 @@ export async function recoverViaProxy(
     const lines = new Set<string>();
     let quiet = 0;
     let limited = 0;
-    while (prompts.length < opts.probes && quiet < QUIET_STOP) {
+    const stopAt = Date.now() + PROBE_BUDGET_MS;
+    while (
+      prompts.length < opts.probes &&
+      quiet < QUIET_STOP &&
+      Date.now() < stopAt
+    ) {
       if (prompts.length > 0 || limited > 0) await sleep(GAP_MS);
       const pick = sample([...words], PROBE_WORDS);
       const got = readGen(
