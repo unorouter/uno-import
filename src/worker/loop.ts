@@ -124,6 +124,15 @@ export const egressHealthy = () =>
   failStreak < DEAD_AFTER_CONSECUTIVE_JOB_FAILURES &&
   attemptFailStreak < DEAD_AFTER_CONSECUTIVE_ATTEMPT_FAILURES;
 
+// Neither streak moves when the loop itself hangs or never started: on
+// 2026-12-16 jobs queued for 16 hours behind an idle browser while both sat at
+// 0 and liveness stayed green. Longer than any job's deadline.
+const STALLED_AFTER_MS = 25 * 60_000;
+let lastProgressAt = Date.now();
+
+export const loopStalled = () =>
+  queue.queueDepth() > 0 && Date.now() - lastProgressAt > STALLED_AFTER_MS;
+
 export const consecutiveJobFailures = () => failStreak;
 export const consecutiveAttemptFailures = () => attemptFailStreak;
 
@@ -272,6 +281,7 @@ export async function startWorker() {
   setInterval(() => queue.sweep(), 60_000);
 
   for (;;) {
+    lastProgressAt = Date.now();
     const job = queue.take();
     if (!job) {
       await sleep(400);

@@ -30,7 +30,7 @@ logcli query --since 30m --limit 20 '{namespace="uno-import", container="api"}' 
 
 ## Invariants
 
-- `/api/health` is READINESS, `/api/health/live` is LIVENESS, and they must stay different. Readiness stays 200 on a challenged exit, since failing it would stop the jobs that prove egress works. Liveness 503s after `DEAD_AFTER_CONSECUTIVE_JOB_FAILURES` so the kubelet restarts a dead tunnel. One endpoint for both once let a total outage run with the probe green.
+- `/api/health` is READINESS, `/api/health/live` is LIVENESS, and they must stay different. Readiness stays 200 on a challenged exit, since failing it would stop the jobs that prove egress works. Liveness 503s after `DEAD_AFTER_CONSECUTIVE_JOB_FAILURES` so the kubelet restarts a dead tunnel, and when jobs wait while the loop made no progress for 25 minutes (a hung or never started loop fails no job, so the streaks alone stayed green for 16 hours on 2026-12-16). One endpoint for both once let a total outage run with the probe green.
 - The tab is replaced after EVERY job and Chrome restarts between jobs past `BROWSER_RESTART_AT` of the cgroup limit. A reused tab OOM killed the container and dropped the in-memory queue (2026-11-04). A restart costs one JanitorAI relogin via `ensureJanitorLogin`.
 - Only deadline exhausted jobs increment `failStreak`. A permanent upstream verdict (private or deleted card) says nothing about egress.
 - The job deadline depends on `queueDepth()`. Alone gets the long deadline. With others queued it gets `BUSY_JOB_DEADLINE_MS` and the failure is tagged `busy:` so the client says "try again", not "card missing".

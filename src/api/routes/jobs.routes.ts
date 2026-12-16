@@ -5,6 +5,7 @@ import {
   consecutiveAttemptFailures,
   consecutiveJobFailures,
   egressHealthy,
+  loopStalled,
   workerReady,
 } from "../../worker/loop";
 
@@ -116,7 +117,8 @@ export const jobsRoutes = new Elysia()
   // restarts the container and gluetun comes back on a fresh tunnel.
   .get("/api/health/live", async ({ status }) => {
     const body = {
-      ok: egressHealthy(),
+      ok: egressHealthy() && !loopStalled(),
+      stalled: loopStalled(),
       exitUsable: workerReady(),
       exitIp: await exitIp(),
       queueDepth: queue.queueDepth(),
