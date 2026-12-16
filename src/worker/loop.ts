@@ -94,6 +94,32 @@ let newPage: (() => Promise<Page>) | null = null;
 let ready = false;
 let failStreak = 0;
 
+// The awaited call the loop is in, so a hang names the call that never returned.
+let current = { name: "idle", since: Date.now(), job: "" };
+const SLOW_STEP_MS = 30_000;
+const STUCK_STEP_MS = 5 * 60_000;
+
+async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const outer = current;
+  current = { name, since: Date.now(), job: outer.job };
+  try {
+    return await fn();
+  } finally {
+    const ms = Date.now() - current.since;
+    if (ms > SLOW_STEP_MS)
+      console.warn(
+        `[step] ${name} took ${Math.round(ms / 1000)}s job ${current.job}`,
+      );
+    current = outer;
+  }
+}
+
+export const currentStep = () => ({
+  step: current.name,
+  stepAgeS: Math.round((Date.now() - current.since) / 1000),
+  job: current.job,
+});
+
 export const workerReady = () => ready;
 
 // A pod whose tunnel is broken still answers /api/health, so the liveness probe
@@ -165,7 +191,9 @@ async function runJob(job: queue.Job): Promise<ImportResults> {
 
   let fetched;
   try {
-    fetched = await datacat.fetchCard(page!, url);
+    fetched = await step("datacat.fetchCard", () =>
+      datacat.fetchCard(page!, url),
+    );
   } catch (err) {
     // datacat only knows what it has crawled, so a character published recently
     // or never indexed 404s there while JanitorAI serves it fine. Ask the source
@@ -178,7 +206,9 @@ async function runJob(job: queue.Job): Promise<ImportResults> {
       );
     const id = datacat.characterId(url.href);
     if (!missing || !id) throw err;
-    const direct = await fetchJanitorCard(page!, id, url);
+    const direct = await step("fetchJanitorCard", () =>
+      fetchJanitorCard(page!, id, url),
+    );
     // Rethrow datacat's error rather than inventing one: falling back is a bonus
     // path, and its failure says nothing new about the card.
     if (!direct) throw err;
@@ -189,7 +219,9 @@ async function runJob(job: queue.Job): Promise<ImportResults> {
   // Ask JanitorAI for the books datacat could not fetch. Anything still missing
   // stays in `skipped`, which is what the UI shows the user by name.
   if (retryIds.length > 0) {
-    const recovered = await recoverLorebooks(page!, retryIds, toEntries);
+    const recovered = await step("recoverLorebooks", () =>
+      recoverLorebooks(page!, retryIds, toEntries),
+    );
     for (const book of recovered) {
       card.lorebooks.push(book);
       const i = card.skipped.findIndex((s) => s.title === book.name);
@@ -198,9 +230,9 @@ async function runJob(job: queue.Job): Promise<ImportResults> {
   }
   const id = datacat.characterId(url.href);
   if (id && hasJanitorAuth()) {
-    await completeFromJanitor(page!, id, card).catch((err) =>
-      console.warn(`[job] janitorai completion failed: ${err}`),
-    );
+    await step("completeFromJanitor", () =>
+      completeFromJanitor(page!, id, card),
+    ).catch((err) => console.warn(`[job] janitorai completion failed: ${err}`));
   }
   return [card];
 }
@@ -250,29 +282,38 @@ async function recycle() {
       `[worker] memory at ${Math.round(share * 100)}% of the limit, restarting chrome`,
     );
     try {
-      await browser?.close();
+      await step("browser.close", async () => browser?.close());
     } catch {}
-    await launch();
+    await step("launch", launch);
     return;
   }
   if (!newPage) return;
+  const open = newPage;
   try {
     const stale = page;
-    page = await newPage();
-    await stale?.close();
+    page = await step("newPage", open);
+    await step("closeStalePage", async () => stale?.close());
   } catch {
     // a failed swap leaves the old tab in place, which still works
   }
 }
 
 export async function startWorker() {
-  const first = await launch();
+  setInterval(() => {
+    const age = Date.now() - current.since;
+    if (current.name !== "idle" && age > STUCK_STEP_MS)
+      console.warn(
+        `[watchdog] ${current.name} running ${Math.round(age / 60_000)}m job ${current.job}`,
+      );
+  }, 60_000);
+
+  const first = await step("launch", launch);
 
   // Probe once, but do NOT roll at startup. Rotating rebuilds gluetun's
   // firewall, and inbound rules go with it, so a pod that rolls on boot is
   // unreachable from the cluster for as long as the search runs and reports
   // itself unhealthy the whole time. Jobs roll on demand instead.
-  ready = await probeExit(first);
+  ready = await step("probeExit", () => probeExit(first));
   if (!ready)
     console.warn(
       "[worker] startup exit is challenged; jobs will roll on demand",
@@ -287,6 +328,8 @@ export async function startWorker() {
       await sleep(400);
       continue;
     }
+    current.job = job.id;
+    console.log(`[job] ${job.id} start`);
     // Keep rolling until the job succeeds or runs out of time. A fixed number of
     // attempts is the wrong bound here: exits are drawn from a shared pool that
     // is largely flagged at some hours and mostly clean at others, so "5 rolls"
@@ -304,7 +347,10 @@ export async function startWorker() {
     let lastError = "";
     for (let attempt = 1; ; attempt++) {
       try {
-        queue.finish(job, await runJob(job));
+        queue.finish(
+          job,
+          await step(`runJob ${new URL(job.url).host}`, () => runJob(job)),
+        );
         failStreak = 0;
         attemptFailStreak = 0;
         break;
@@ -338,7 +384,7 @@ export async function startWorker() {
         }
         console.warn(`[job] attempt ${attempt} failed: ${lastError}`);
         // Hand the tab's memory back rather than the job's remaining time.
-        if (attempt % ATTEMPTS_PER_PAGE === 0) await recycle();
+        if (attempt % ATTEMPTS_PER_PAGE === 0) await step("recycle", recycle);
         // Move FIRST, then find a usable exit. The probe only proves the exit
         // can reach the open web, not that the TARGET still accepts it, so
         // leaving on a passing probe pinned the loop to one rejected address
@@ -349,15 +395,18 @@ export async function startWorker() {
         // A false return means the roll produced no exit IP at all. Rerolling
         // cannot fix that, so end the job now and let the attempt streak carry
         // the pod to a restart instead of spending the deadline on dead time.
-        if (!(await rotateVpn())) {
+        if (!(await step("rotateVpn", rotateVpn))) {
           failStreak++;
           queue.fail(job, `no egress: ${lastError}`);
           break;
         }
-        await findUsableExit(page!, ROLLS_PER_ATTEMPT);
+        await step("findUsableExit", () =>
+          findUsableExit(page!, ROLLS_PER_ATTEMPT),
+        );
       }
     }
-    await recycle();
+    await step("recycle", recycle);
+    current.job = "";
   }
 }
 
