@@ -7,7 +7,7 @@
     "dev": "bun --watch src/elysia.ts",
     "typecheck": "tsc --noEmit",
     "prettier": "prettier -w .",
-    "build": "tsc"
+    "build": "bun scripts/check-fetch.ts && tsc"
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.2",

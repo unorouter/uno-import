@@ -63,6 +63,7 @@ type EntryDoc = {
 
 // The search keys ship with the app settings, not the bundle, so they can rotate.
 async function searchConfig(): Promise<SearchConfig> {
+  // fetch-ok: fixed spicychat API host
   const res = await fetch(`${API}/v2/applications/spicychat`, {
     headers: apiHeaders(),
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -81,6 +82,7 @@ async function search<T>(
   filter: string,
   page: number,
 ): Promise<{ found: number; docs: T[] }> {
+  // fetch-ok: fixed spicychat API host
   const res = await fetch(SEARCH, {
     method: "POST",
     headers: { "content-type": "application/json", "x-typesense-api-key": key },
@@ -202,6 +204,7 @@ export async function fetchSpicychat(url: URL): Promise<ImportResult> {
   const id = UUID_RE.exec(url.pathname)?.[0];
   if (!id) throw new Error("spicychat: no character id in url");
 
+  // fetch-ok: fixed spicychat API host
   const res = await fetch(`${API}/v2/characters/${id}`, {
     headers: apiHeaders(),
     signal: AbortSignal.timeout(TIMEOUT_MS),

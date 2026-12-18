@@ -11,6 +11,7 @@ type Probe = { status?: number; body?: string; error?: string; ms: number };
 async function probe(url: string, timeoutMs: number): Promise<Probe> {
   const start = performance.now();
   try {
+    // fetch-ok: callers pass fixed probe URLs only
     const res = await fetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "manual",
@@ -27,6 +28,7 @@ async function browserTargets() {
   if (!dir) return { error: "BROWSER_PROFILE_DIR is not set" };
   try {
     const port = (await readFile(join(dir, "DevToolsActivePort"), "utf8")).split("\n")[0].trim();
+    // fetch-ok: port read from Chrome's own DevToolsActivePort file
     const res = await fetch(`http://127.0.0.1:${port}/json`, {
       signal: AbortSignal.timeout(5_000),
     });

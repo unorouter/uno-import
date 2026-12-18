@@ -32,6 +32,7 @@ type PerchanceCharacter = {
 };
 
 const get = (url: string) =>
+  // fetch-ok: only called with the fixed uploads host
   fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
 
 async function gunzipJson(res: Response): Promise<unknown> {

@@ -13,6 +13,7 @@ const GLUETUN = "http://127.0.0.1:8000";
 // the rotate calls silently no-op, and the exit IP never changes: eight rolls
 // against one address, all failing, with nothing in any log to say why.
 const setVpn = async (status: "stopped" | "running") => {
+  // fetch-ok: gluetun control on loopback, fixed path
   const res = await fetch(`${GLUETUN}/v1/vpn/status`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -32,6 +33,7 @@ const withTimeout = (ms: number) => AbortSignal.timeout(ms);
 
 export const exitIp = async (): Promise<string> => {
   try {
+    // fetch-ok: gluetun control on loopback, fixed path
     const res = await fetch(`${GLUETUN}/v1/publicip/ip`, {
       signal: withTimeout(1500),
     });

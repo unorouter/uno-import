@@ -32,6 +32,7 @@ const TIMEOUT_MS = 20_000;
 const BOTBOORU_HOSTS = ["botbooru.com", "www.botbooru.com"];
 
 const json = async <T>(url: string): Promise<T | null> => {
+  // fetch-ok: callers build fixed botbooru.com URLs
   const res = await fetch(url, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(TIMEOUT_MS),

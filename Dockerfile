@@ -4,6 +4,7 @@ COPY package.json bun.lock* ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
+COPY scripts ./scripts
 # Declarations only (emitDeclarationOnly). fromTypes reads dist/elysia.d.ts at
 # runtime; without it the OpenAPI document ships with empty `responses` and
 # every generated client type is `unknown`.

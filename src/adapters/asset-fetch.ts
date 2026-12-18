@@ -13,8 +13,12 @@ const allowed = (raw: string, hosts: readonly string[]): URL | null => {
   } catch {
     return null;
   }
+  const host = url.hostname.toLowerCase();
+  // A card only names a local file, loopback or a raw address to read the pod; Loki pages on this line.
+  if (!/^https?:$/.test(url.protocol) || url.username || /^(localhost|\[.*\]|[\d.]+)$/.test(host) || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".svc") || host.includes("cluster.local"))
+    console.warn(`[asset] refused ${url.protocol}//${host}${url.port ? ":" + url.port : ""}`);
   if (url.protocol !== "https:" || url.port !== "" || url.username) return null;
-  return hosts.includes(url.hostname.toLowerCase()) ? url : null;
+  return hosts.includes(host) ? url : null;
 };
 
 export async function fetchImage(
