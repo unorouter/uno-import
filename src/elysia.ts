@@ -51,6 +51,11 @@ export const app = new Elysia()
     // and a 401 on the liveness route restarts a healthy pod every period.
     if (path === "/api/health" || path === "/api/health/live") return;
     if (path === "/api/jobs" || path.startsWith("/api/jobs/")) return;
+    // The tunnel matches the raw path but Bun resolves %2e%2e first, so /api/jobs/%2e%2e/diag
+    // passed the tunnel rule. Anything from the internet only gets the public routes.
+    if (request.headers.has("cf-connecting-ip") && !path.startsWith("/openapi")) {
+      return status(404, { error: "not found" });
+    }
     // The OpenAI-shaped debug routes are deliberately NOT exempt: they record
     // prompt text, so they need the token like everything else.
     if (request.headers.get("authorization") !== `Bearer ${TOKEN}`) {

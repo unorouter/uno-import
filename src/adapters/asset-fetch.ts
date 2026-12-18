@@ -60,6 +60,33 @@ export async function fetchImage(
   return undefined;
 }
 
+// Text twin of fetchImage for lore files named inside a card.
+export async function fetchText(
+  src: string,
+  hosts: readonly string[],
+): Promise<string | undefined> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  try {
+    let url = allowed(src, hosts);
+    for (let hop = 0; url && hop <= MAX_HOPS; hop++) {
+      const res = await fetch(url, { redirect: "manual", signal });
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel();
+        const next = res.headers.get("location");
+        url = next ? allowed(new URL(next, url).href, hosts) : null;
+        continue;
+      }
+      if (!res.ok || Number(res.headers.get("content-length")) > MAX_BYTES) {
+        await res.body?.cancel();
+        return undefined;
+      }
+      const text = await res.text();
+      return text.length > MAX_BYTES ? undefined : text;
+    }
+  } catch {}
+  return undefined;
+}
+
 // Same limits for fetches that run inside the page. Interpolated into
 // page.evaluate sources as `(<this>)(src, fallbackType, init)`; resolves to
 // { mimeType, base64 } or null.

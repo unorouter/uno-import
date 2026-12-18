@@ -3,6 +3,7 @@ import type {
   UniformAsset,
   UniformEntry,
 } from "../types/uniform-card";
+import { fetchImage, fetchText } from "./asset-fetch";
 import { keysFor } from "./janitorai-proxy";
 
 // A Perchance AI Character Chat share link names a gzipped JSON file:
@@ -11,6 +12,8 @@ import { keysFor } from "./janitorai-proxy";
 
 const TIMEOUT_MS = 20_000;
 const UPLOADS = "https://user.uploads.dev/file/";
+// Avatar and lore URLs come from the card itself, so they stay on the uploads host.
+const ASSET_HOSTS = ["user.uploads.dev"] as const;
 
 export const matchesPerchance = (url: URL) =>
   /(^|\.)perchance\.org$/i.test(url.hostname) &&
@@ -38,17 +41,8 @@ async function gunzipJson(res: Response): Promise<unknown> {
 
 async function fetchAvatar(url?: string): Promise<UniformAsset | undefined> {
   if (!url) return undefined;
-  try {
-    const img = await get(url);
-    if (!img.ok) return undefined;
-    return {
-      name: "avatar",
-      mimeType: img.headers.get("content-type") || "image/jpeg",
-      base64: Buffer.from(await img.arrayBuffer()).toString("base64"),
-    };
-  } catch {
-    return undefined;
-  }
+  const img = await fetchImage(url, ASSET_HOSTS);
+  return img ? { name: "avatar", ...img } : undefined;
 }
 
 // A lore book is plain text, one entry per paragraph, retrieved by similarity
@@ -56,26 +50,24 @@ async function fetchAvatar(url?: string): Promise<UniformAsset | undefined> {
 async function fetchLoreEntries(urls: string[]): Promise<UniformEntry[]> {
   const entries: UniformEntry[] = [];
   for (const url of urls) {
-    try {
-      const res = await get(url);
-      if (!res.ok) continue;
-      for (const para of (await res.text()).split(/\n\s*\n/)) {
-        const content = para.trim();
-        if (content.length < 3) continue;
-        const keys = keysFor(content);
-        entries.push({
-          keys,
-          content,
-          comment: keys[0] ?? content.split("\n")[0]!.slice(0, 80),
-          enabled: true,
-          constant: keys.length === 0,
-          selective: false,
-          priority: 100,
-          orderIndex: entries.length,
-          matchWholeWords: true,
-        });
-      }
-    } catch {}
+    const text = await fetchText(url, ASSET_HOSTS);
+    if (!text) continue;
+    for (const para of text.split(/\n\s*\n/)) {
+      const content = para.trim();
+      if (content.length < 3) continue;
+      const keys = keysFor(content);
+      entries.push({
+        keys,
+        content,
+        comment: keys[0] ?? content.split("\n")[0]!.slice(0, 80),
+        enabled: true,
+        constant: keys.length === 0,
+        selective: false,
+        priority: 100,
+        orderIndex: entries.length,
+        matchWholeWords: true,
+      });
+    }
   }
   return entries;
 }
