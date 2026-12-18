@@ -2,66 +2,45 @@
 // base64, so a URL that escapes the allowlist would read local files or
 // loopback services out through the import result.
 
+import { createSafeFetch } from "@unorouter/safe-fetch";
+
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_HOPS = 3;
 
-const allowed = (raw: string, hosts: readonly string[]): URL | null => {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  const host = url.hostname.toLowerCase();
-  // A card only names a local file, loopback or a raw address to read the pod; Loki pages on this line.
-  if (!/^https?:$/.test(url.protocol) || url.username || /^(localhost|\[.*\]|[\d.]+)$/.test(host) || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".svc") || host.includes("cluster.local"))
-    console.warn(`[asset] refused ${url.protocol}//${host}${url.port ? ":" + url.port : ""}`);
-  if (url.protocol !== "https:" || url.port !== "" || url.username) return null;
-  return hosts.includes(host) ? url : null;
-};
+// A card only names a local file, loopback, a raw private address or a cluster name to read the
+// pod. Loki pages on this line (CardImporterLocalFetchRefused).
+const INTERNAL_NAME = /(^|\.)(local|internal|svc|localhost)$|cluster\.local$/;
+
+const guard = createSafeFetch({
+  httpsOnly: true,
+  timeoutMs: TIMEOUT_MS,
+  maxBytes: MAX_BYTES,
+  maxRedirects: 3,
+  onBlocked: (raw, reason) => {
+    let target = raw.slice(0, 80);
+    try {
+      const url = new URL(raw);
+      target = `${url.protocol}//${url.host}`;
+      if (reason !== "local" && !INTERNAL_NAME.test(url.hostname.toLowerCase())) return;
+    } catch {
+      return;
+    }
+    console.warn(`[asset] refused ${target}`);
+  },
+});
 
 export async function fetchImage(
   src: string,
   hosts: readonly string[],
 ): Promise<{ mimeType: string; base64: string } | undefined> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    let url = allowed(src, hosts);
-    for (let hop = 0; url && hop <= MAX_HOPS; hop++) {
-      const res = await fetch(url, { redirect: "manual", signal });
-      if (res.status >= 300 && res.status < 400) {
-        await res.body?.cancel();
-        const next = res.headers.get("location");
-        url = next ? allowed(new URL(next, url).href, hosts) : null;
-        continue;
-      }
-      const mimeType = res.headers.get("content-type") ?? "";
-      if (!res.ok || !res.body || !/^image\//i.test(mimeType)) {
-        await res.body?.cancel();
-        return undefined;
-      }
-      if (Number(res.headers.get("content-length")) > MAX_BYTES) {
-        await res.body.cancel();
-        return undefined;
-      }
-      const reader = res.body.getReader();
-      const parts: Uint8Array[] = [];
-      let total = 0;
-      for (;;) {
-        const step = await reader.read();
-        if (step.done) break;
-        total += step.value.byteLength;
-        if (total > MAX_BYTES) {
-          await reader.cancel();
-          return undefined;
-        }
-        parts.push(step.value);
-      }
-      return { mimeType, base64: Buffer.concat(parts).toString("base64") };
-    }
-  } catch {}
-  return undefined;
+    const res = await guard.safeFetchFollow(src, { allowHosts: hosts });
+    const mimeType = res.contentType ?? "";
+    if (res.status < 200 || res.status >= 300 || !/^image\//i.test(mimeType)) return undefined;
+    return { mimeType, base64: res.buffer.toString("base64") };
+  } catch {
+    return undefined;
+  }
 }
 
 // Text twin of fetchImage for lore files named inside a card.
@@ -69,26 +48,13 @@ export async function fetchText(
   src: string,
   hosts: readonly string[],
 ): Promise<string | undefined> {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    let url = allowed(src, hosts);
-    for (let hop = 0; url && hop <= MAX_HOPS; hop++) {
-      const res = await fetch(url, { redirect: "manual", signal });
-      if (res.status >= 300 && res.status < 400) {
-        await res.body?.cancel();
-        const next = res.headers.get("location");
-        url = next ? allowed(new URL(next, url).href, hosts) : null;
-        continue;
-      }
-      if (!res.ok || Number(res.headers.get("content-length")) > MAX_BYTES) {
-        await res.body?.cancel();
-        return undefined;
-      }
-      const text = await res.text();
-      return text.length > MAX_BYTES ? undefined : text;
-    }
-  } catch {}
-  return undefined;
+    const res = await guard.safeFetchFollow(src, { allowHosts: hosts });
+    if (res.status < 200 || res.status >= 300) return undefined;
+    return res.buffer.toString("utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 // Same limits for fetches that run inside the page. Interpolated into

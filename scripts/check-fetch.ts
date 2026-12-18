@@ -5,7 +5,7 @@
 import ts from "typescript";
 import { Glob } from "bun";
 
-const GUARD = "src/adapters/asset-fetch.ts";
+const GUARD = "src/adapters/asset-fetch.ts"; // configures @unorouter/safe-fetch, the only guard
 const constantOrigin = /^(https:\/\/[^/\s${}]+\/|\/)/;
 
 function safeArg(arg: ts.Expression | undefined): boolean {
