@@ -7,7 +7,7 @@
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "github:unorouter/elysia-openapi-fork#fix/fromtypes-response-parsing-dist",
-        "@unorouter/safe-fetch": "github:unorouter/safe-fetch#16ee45358cedd8ce005b61639ac14873314d5db9",
+        "@unorouter/safe-fetch": "github:unorouter/safe-fetch#20d55fd9cc8256f544e36f061d54c7d3aca47c40",
         "elysia": "1.4.29",
         "rebrowser-puppeteer-core": "25.14.101",
       },
@@ -37,7 +37,7 @@
 
     "@types/node": ["@types/node@26.2.0", "", { "dependencies": { "undici-types": "~8.3.0" } }, "sha512-5IviulTZeRNp2vAJ514cc/HUlY5nZ9fCbq9DMyC52BrhFZACo3nI0R7qBxhQmo/d27NFe96ur/b7Wwxklda+kg=="],
 
-    "@unorouter/safe-fetch": ["@unorouter/safe-fetch@github:unorouter/safe-fetch#16ee453", { "dependencies": { "ipaddr.js": "2.5.0" } }, "unorouter-safe-fetch-16ee453", "sha512-D0UN1plKNGvTHSXOiOJ9C4g/CgHxI3FRXwVB87bNAP9oPLwpaStMxnu6JtD9Am4EOjM+TFpoelHrzUB2h3QR+Q=="],
+    "@unorouter/safe-fetch": ["@unorouter/safe-fetch@github:unorouter/safe-fetch#20d55fd", { "dependencies": { "ipaddr.js": "2.5.0" } }, "unorouter-safe-fetch-20d55fd", "sha512-mk7JNc24HDp35VEKrWubSYWGrl5DqVHgOVKLuBcE8hWEZEXKAHqR33DXa8x8Z51A5zAcx9E7GG+MwpweX7iUKA=="],
 
     "ansi-regex": ["ansi-regex@6.6.0", "", {}, "sha512-XZ5apbzreCbXSKwPjJstu8R0zOi247w3XYwWxtwBXgpZrCyc1Ka7p9/xY0A9/diMewmHbEKz+FIraWaEWjlN5g=="],
 

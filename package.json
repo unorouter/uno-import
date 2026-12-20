@@ -12,7 +12,7 @@
   "dependencies": {
     "@elysiajs/cors": "^1.4.2",
     "@elysiajs/openapi": "github:unorouter/elysia-openapi-fork#fix/fromtypes-response-parsing-dist",
-    "@unorouter/safe-fetch": "github:unorouter/safe-fetch#16ee45358cedd8ce005b61639ac14873314d5db9",
+    "@unorouter/safe-fetch": "github:unorouter/safe-fetch#20d55fd9cc8256f544e36f061d54c7d3aca47c40",
     "elysia": "1.4.29",
     "rebrowser-puppeteer-core": "25.14.101"
   },
