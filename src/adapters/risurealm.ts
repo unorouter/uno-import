@@ -1,5 +1,5 @@
 import type { Page } from "rebrowser-puppeteer-core";
-import { READ_ASSET_IN_PAGE, RISU_ASSET_HOSTS } from "./asset-fetch";
+import { fetchImage, RISU_ASSET_HOSTS } from "./asset-fetch";
 import type { ImportResult, UniformLorebook } from "../types/uniform-card";
 import { evaluateOn } from "../worker/page-tools";
 
@@ -33,7 +33,6 @@ const characterId = (input: string) =>
 const MAX_ASSETS = 6;
 
 const FETCH_IN_PAGE = `(async (id, maxAssets) => {
-  const readAsset = ${READ_ASSET_IN_PAGE};
   const res = await fetch(
     "https://realm.risuai.net/api/v1/download/json-v3/" + id + "?non_commercial=true",
     { headers: { accept: "application/json" } },
@@ -51,9 +50,7 @@ const FETCH_IN_PAGE = `(async (id, maxAssets) => {
     const src = uri.startsWith("risustored:")
       ? "https://sv.risuai.xyz/rs/" + uri.slice("risustored:".length)
       : /^https?:/.test(uri) ? uri : null;
-    if (!src) continue;
-    const got = await readAsset(src, "image/png", ${JSON.stringify(RISU_ASSET_HOSTS)});
-    if (got) out.push({ name: String(a?.name || "asset"), ...got });
+    if (src) out.push({ name: String(a?.name || "asset"), src });
   }
   return { card, assets: out };
 })`;
@@ -68,7 +65,7 @@ type Fetched = {
       extensions?: { risuai?: Record<string, unknown> };
     };
   };
-  assets?: Array<{ name: string; mimeType: string; base64: string }>;
+  assets?: Array<{ name: string; src: string }>;
 };
 
 export async function fetchRisu(
@@ -100,10 +97,15 @@ export async function fetchRisu(
     }
   }
 
+  const assets: Array<{ name: string; mimeType: string; base64: string }> = [];
+  for (const a of out.assets ?? []) {
+    const got = await fetchImage(a.src, RISU_ASSET_HOSTS);
+    if (got) assets.push({ name: a.name, ...got });
+  }
+
   const risuai = data.extensions?.risuai ?? {};
   // The icon asset is the card art; the rest are emotion sprites that belong
   // in the character's asset list rather than as its avatar.
-  const assets = out.assets ?? [];
   const icon = assets.find((a) => /^icon/i.test(a.name)) ?? assets[0];
   return {
     kind: "rich-character",
@@ -116,6 +118,6 @@ export async function fetchRisu(
     // parsers for them already.
     regexScripts: risuai.customScripts,
     triggers: risuai.triggerscript,
-    assets: out.assets ?? [],
+    assets,
   };
 }

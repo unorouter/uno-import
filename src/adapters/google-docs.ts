@@ -1,5 +1,5 @@
 import type { Page } from "rebrowser-puppeteer-core";
-import { GOOGLE_DOCS_ASSET_HOSTS, READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { fetchImage, GOOGLE_DOCS_ASSET_HOSTS } from "./asset-fetch";
 import type {
   ImportResult,
   UniformAsset,
@@ -123,13 +123,6 @@ const PARSE_IN_PAGE = `(async (id) => {
   };
 })`;
 
-// Assets are a second fetch each and only the portrait is worth carrying, so
-// this takes the first image per item. Base64 because binary cannot cross
-// page.evaluate. No credentials: the docsz image URLs carry their own key.
-const FETCH_IMAGE_IN_PAGE = `(async (src) => {
-  const got = await (${READ_ASSET_IN_PAGE})(src, "image/png", ${JSON.stringify(GOOGLE_DOCS_ASSET_HOSTS)});
-  return got && JSON.stringify(got);
-})`;
 
 type ParsedItem = { title: string; lines: string[]; images: string[] };
 type Parsed = { error?: string; items?: ParsedItem[]; title?: string };
@@ -177,27 +170,8 @@ export async function fetchGoogleDoc(
 
     let avatar: UniformAsset | undefined;
     if (item.images[0]) {
-      const raw = await page.evaluate(
-        `${FETCH_IMAGE_IN_PAGE}(${JSON.stringify(item.images[0])})`,
-      );
-      if (typeof raw === "string") {
-        try {
-          const img: unknown = JSON.parse(raw);
-          if (
-            img &&
-            typeof img === "object" &&
-            typeof (img as { base64?: unknown }).base64 === "string"
-          ) {
-            const { mimeType, base64 } = img as {
-              mimeType: string;
-              base64: string;
-            };
-            avatar = { name: "avatar", mimeType, base64 };
-          }
-        } catch {
-          // an image is not worth failing the item over
-        }
-      }
+      const image = await fetchImage(item.images[0], GOOGLE_DOCS_ASSET_HOSTS);
+      if (image) avatar = { name: "avatar", ...image };
     }
 
     const fields = item.lines.filter((l) => FIELD.test(l));

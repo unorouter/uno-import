@@ -31,6 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
      fi \
   && rm -rf /var/lib/apt/lists/*
 
+# Pages we visit come from third parties: Chrome must never reach the pod's loopback services or
+# private addresses for them, prompt or not (Local Network Access, enforced as managed policy).
+RUN mkdir -p /etc/opt/chrome/policies/managed /etc/chromium/policies/managed \
+  && echo '{"LoopbackNetworkBlockedForUrls":["*"],"LocalNetworkBlockedForUrls":["*"],"LocalNetworkAccessBlockedForUrls":["*"]}' \
+     | tee /etc/opt/chrome/policies/managed/local-network.json /etc/chromium/policies/managed/local-network.json >/dev/null
+
 COPY --from=builder /app/uno-import ./uno-import
 COPY --from=builder /app/dist/elysia.d.ts ./dist/elysia.d.ts
 

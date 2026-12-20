@@ -1,6 +1,6 @@
 import { JANITOR_AVATARS, gotoJanitor, onJanitor } from "./janitor-host";
 import type { Page } from "rebrowser-puppeteer-core";
-import { JANITOR_ASSET_HOSTS, READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { fetchImage, JANITOR_ASSET_HOSTS } from "./asset-fetch";
 import type { UniformCard } from "../types/uniform-card";
 import { toEntries } from "./entries";
 import { fetchAdvancedScripts, recoverLorebooks } from "./janitorai";
@@ -114,36 +114,15 @@ export async function ensureJanitorLogin(page: Page): Promise<boolean> {
   return false;
 }
 
-// The avatar is a bare filename on the character row, and the bytes live on a
-// different host. Fetched in the page so the request carries the same clearance
-// as everything else here, and base64 because binary cannot cross page.evaluate.
+// The avatar is a bare filename on the character row, and the bytes live on the
+// avatar CDN, which needs no clearance.
 async function fetchAvatar(
-  page: Page,
   avatar: string,
 ): Promise<{ name: string; mimeType: string; base64: string } | undefined> {
   if (!avatar) return undefined;
-  try {
-    const got: unknown = await page.evaluate(`(async () => {
-      const a = ${JSON.stringify(avatar)};
-      const src = /^https?:/.test(a)
-        ? a
-        : ${JSON.stringify(JANITOR_AVATARS)} + a;
-      const got = await (${READ_ASSET_IN_PAGE})(src, "image/webp", ${JSON.stringify(JANITOR_ASSET_HOSTS)});
-      return got && JSON.stringify({ name: "avatar", ...got });
-    })()`);
-    if (typeof got !== "string") return undefined;
-    const parsed: unknown = JSON.parse(got);
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      typeof (parsed as { base64?: unknown }).base64 === "string"
-    ) {
-      return parsed as { name: string; mimeType: string; base64: string };
-    }
-  } catch {
-    // an avatar is not worth failing the import over
-  }
-  return undefined;
+  const src = /^https?:/.test(avatar) ? avatar : JANITOR_AVATARS + avatar;
+  const image = await fetchImage(src, JANITOR_ASSET_HOSTS);
+  return image ? { name: "avatar", ...image } : undefined;
 }
 
 type JanitorMeta = {
@@ -370,7 +349,6 @@ export async function fetchJanitorCard(
   const alternates = greetings.filter((g) => g !== greeting);
 
   const avatar = await fetchAvatar(
-    page,
     typeof meta.avatar === "string" ? meta.avatar : "",
   );
 

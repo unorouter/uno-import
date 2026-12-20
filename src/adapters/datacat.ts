@@ -1,6 +1,6 @@
 import { isJanitorHost, JANITOR_AVATARS } from "./janitor-host";
 import type { Page } from "rebrowser-puppeteer-core";
-import { JANITOR_ASSET_HOSTS, READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { fetchImage, JANITOR_ASSET_HOSTS } from "./asset-fetch";
 import type {
   SkippedLorebook,
   UniformCard,
@@ -34,7 +34,6 @@ type Script = {
 // fails: no response carries an Access-Control-Allow-Origin, and the origin
 // challenges datacenter IPs.
 const FETCH_IN_PAGE = `(async (id) => {
-  const readAsset = ${READ_ASSET_IN_PAGE};
   const rand = (n) => crypto.getRandomValues(new Uint8Array(n))
     .reduce((s, b) => s + b.toString(16).padStart(2, "0"), "");
   const auth = await fetch("/api/liberator/identify", {
@@ -58,16 +57,13 @@ const FETCH_IN_PAGE = `(async (id) => {
   const c = body.character;
   if (!c) return { error: "empty" };
   const avatarUrl = String(c.avatar || "");
-  let avatar = null;
-  if (avatarUrl) {
-    const src = /^https?:/.test(avatarUrl)
+  const avatarSrc = !avatarUrl
+    ? null
+    : /^https?:/.test(avatarUrl)
       ? avatarUrl
       : ${JSON.stringify(JANITOR_AVATARS)} + avatarUrl;
-    const got = await readAsset(src, "image/webp", ${JSON.stringify(JANITOR_ASSET_HOSTS)});
-    if (got) avatar = { name: "avatar", ...got };
-  }
   return {
-    avatar,
+    avatarSrc,
     card: c.chara_card_v2_json,
     scripts: (c.scripts || []).map((s) => ({
       id: s.id, type: s.type, title: s.title,
@@ -90,7 +86,7 @@ export async function fetchCard(page: Page, url: URL): Promise<FetchResult> {
     error?: string;
     card?: unknown;
     scripts?: Script[];
-    avatar?: { name: string; mimeType: string; base64: string } | null;
+    avatarSrc?: string | null;
   }>(
     page,
     "https://datacat.run/fresh",
@@ -162,12 +158,17 @@ export async function fetchCard(page: Page, url: URL): Promise<FetchResult> {
     });
   }
 
+  const image = raw.avatarSrc
+    ? await fetchImage(raw.avatarSrc, JANITOR_ASSET_HOSTS)
+    : undefined;
+  const avatar = image ? { name: "avatar", ...image } : undefined;
+
   return {
     card: {
       source: "datacat",
       sourceUrl: url.href,
       card: card as UniformCard["card"],
-      avatar: raw.avatar ?? undefined,
+      avatar,
       lorebooks,
       skipped,
     },

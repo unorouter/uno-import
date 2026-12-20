@@ -37,14 +37,26 @@ const guard = createSafeFetch({
   onBlocked: (raw, reason) => reportRefused(raw, reason === "local"),
 });
 
+// The type comes from the bytes, never from the header: only a real image leaves the importer, so
+// whatever a card URL reaches can come back as a picture or not at all.
+function imageType(b: Buffer): string | undefined {
+  if (b.length < 12) return undefined;
+  if (b[0] === 0x89 && b.toString("latin1", 1, 4) === "PNG") return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.toString("latin1", 0, 4) === "GIF8") return "image/gif";
+  if (b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  if (b.toString("latin1", 4, 12) === "ftypavif") return "image/avif";
+  return undefined;
+}
+
 export async function fetchImage(
   src: string,
   hosts: readonly string[],
 ): Promise<{ mimeType: string; base64: string } | undefined> {
   try {
     const res = await guard.safeFetchFollow(src, { allowHosts: hosts });
-    const mimeType = res.contentType ?? "";
-    if (res.status < 200 || res.status >= 300 || !/^image\//i.test(mimeType)) return undefined;
+    const mimeType = imageType(res.buffer);
+    if (res.status < 200 || res.status >= 300 || !mimeType) return undefined;
     return { mimeType, base64: res.buffer.toString("base64") };
   } catch {
     return undefined;
@@ -65,56 +77,8 @@ export async function fetchText(
   }
 }
 
-// Hosts the in-page reader may load from, per source. Subdomains count, https on 443 only.
+// Asset hosts per source. Assets are downloaded here, never inside the browser, whose Chrome
+// reaches loopback and the cluster like any process in the pod.
 export const RISU_ASSET_HOSTS = ["sv.risuai.xyz", "realm.risuai.net"];
 export const JANITOR_ASSET_HOSTS = ["janitorai.com", "janitorsunite.b-cdn.net", "datacat.run"];
 export const GOOGLE_DOCS_ASSET_HOSTS = ["googleusercontent.com", "docs.google.com"];
-
-// Same limits for fetches that run inside the page, where the worker's Chrome reaches loopback
-// and the cluster like any process in the pod, so card URLs get the same host allowlist.
-// Interpolated into page.evaluate sources as `(<this>)(src, fallbackType, hosts, init)`;
-// resolves to { mimeType, base64 } or null. A refusal goes to the console, which the worker
-// forwards to reportRefused.
-export const READ_ASSET_IN_PAGE = `async (src, fallbackType, hosts, init) => {
-  let u;
-  try {
-    u = new URL(src);
-  } catch (e) {
-    return null;
-  }
-  const h = u.hostname.toLowerCase();
-  if (u.protocol !== "https:" || u.port || u.username || u.password ||
-      !hosts.some((d) => h === d || h.endsWith("." + d))) {
-    console.warn("[asset-refused] " + u.href);
-    return null;
-  }
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ${TIMEOUT_MS});
-  try {
-    const r = await fetch(src, Object.assign({}, init, { signal: ctl.signal }));
-    if (!r.ok || !r.body) return null;
-    if (Number(r.headers.get("content-length")) > ${MAX_BYTES}) return null;
-    const reader = r.body.getReader();
-    const parts = [];
-    let total = 0;
-    for (;;) {
-      const step = await reader.read();
-      if (step.done) break;
-      total += step.value.byteLength;
-      if (total > ${MAX_BYTES}) return null;
-      parts.push(step.value);
-    }
-    let bin = "";
-    for (const part of parts) {
-      for (let i = 0; i < part.length; i += 8192) {
-        bin += String.fromCharCode.apply(null, part.subarray(i, i + 8192));
-      }
-    }
-    return { mimeType: r.headers.get("content-type") || fallbackType, base64: btoa(bin) };
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    ctl.abort();
-  }
-}`;
