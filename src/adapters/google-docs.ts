@@ -1,5 +1,5 @@
 import type { Page } from "rebrowser-puppeteer-core";
-import { READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { GOOGLE_DOCS_ASSET_HOSTS, READ_ASSET_IN_PAGE } from "./asset-fetch";
 import type {
   ImportResult,
   UniformAsset,
@@ -127,7 +127,7 @@ const PARSE_IN_PAGE = `(async (id) => {
 // this takes the first image per item. Base64 because binary cannot cross
 // page.evaluate. No credentials: the docsz image URLs carry their own key.
 const FETCH_IMAGE_IN_PAGE = `(async (src) => {
-  const got = await (${READ_ASSET_IN_PAGE})(src, "image/png");
+  const got = await (${READ_ASSET_IN_PAGE})(src, "image/png", ${JSON.stringify(GOOGLE_DOCS_ASSET_HOSTS)});
   return got && JSON.stringify(got);
 })`;
 

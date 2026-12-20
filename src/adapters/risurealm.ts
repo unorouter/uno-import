@@ -1,5 +1,5 @@
 import type { Page } from "rebrowser-puppeteer-core";
-import { READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { READ_ASSET_IN_PAGE, RISU_ASSET_HOSTS } from "./asset-fetch";
 import type { ImportResult, UniformLorebook } from "../types/uniform-card";
 import { evaluateOn } from "../worker/page-tools";
 
@@ -52,7 +52,7 @@ const FETCH_IN_PAGE = `(async (id, maxAssets) => {
       ? "https://sv.risuai.xyz/rs/" + uri.slice("risustored:".length)
       : /^https?:/.test(uri) ? uri : null;
     if (!src) continue;
-    const got = await readAsset(src, "image/png");
+    const got = await readAsset(src, "image/png", ${JSON.stringify(RISU_ASSET_HOSTS)});
     if (got) out.push({ name: String(a?.name || "asset"), ...got });
   }
   return { card, assets: out };

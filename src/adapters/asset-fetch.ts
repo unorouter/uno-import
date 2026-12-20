@@ -2,7 +2,7 @@
 // base64, so a URL that escapes the allowlist would read local files or
 // loopback services out through the import result.
 
-import { createSafeFetch } from "@unorouter/safe-fetch";
+import { createSafeFetch, isPublicIp } from "@unorouter/safe-fetch";
 
 const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -11,22 +11,30 @@ const MAX_BYTES = 5 * 1024 * 1024;
 // pod. Loki pages on this line (CardImporterLocalFetchRefused).
 const INTERNAL_NAME = /(^|\.)(local|internal|svc|localhost)$|cluster\.local$/;
 
+// Logs a refused target when it points inside the pod or the cluster, from either path.
+export function reportRefused(raw: string, local = false) {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return;
+  }
+  const host = url.hostname.toLowerCase();
+  const literal = host.replace(/^\[(.*)\]$/, "$1");
+  const inside =
+    local ||
+    !/^https?:$/.test(url.protocol) ||
+    INTERNAL_NAME.test(host) ||
+    (/^[\d.]+$|:/.test(literal) && !isPublicIp(literal));
+  if (inside) console.warn(`[asset] refused ${url.protocol}//${url.host}`);
+}
+
 const guard = createSafeFetch({
   httpsOnly: true,
   timeoutMs: TIMEOUT_MS,
   maxBytes: MAX_BYTES,
   maxRedirects: 3,
-  onBlocked: (raw, reason) => {
-    let target = raw.slice(0, 80);
-    try {
-      const url = new URL(raw);
-      target = `${url.protocol}//${url.host}`;
-      if (reason !== "local" && !INTERNAL_NAME.test(url.hostname.toLowerCase())) return;
-    } catch {
-      return;
-    }
-    console.warn(`[asset] refused ${target}`);
-  },
+  onBlocked: (raw, reason) => reportRefused(raw, reason === "local"),
 });
 
 export async function fetchImage(
@@ -57,10 +65,29 @@ export async function fetchText(
   }
 }
 
-// Same limits for fetches that run inside the page. Interpolated into
-// page.evaluate sources as `(<this>)(src, fallbackType, init)`; resolves to
-// { mimeType, base64 } or null.
-export const READ_ASSET_IN_PAGE = `async (src, fallbackType, init) => {
+// Hosts the in-page reader may load from, per source. Subdomains count, https on 443 only.
+export const RISU_ASSET_HOSTS = ["sv.risuai.xyz", "realm.risuai.net"];
+export const JANITOR_ASSET_HOSTS = ["janitorai.com", "janitorsunite.b-cdn.net", "datacat.run"];
+export const GOOGLE_DOCS_ASSET_HOSTS = ["googleusercontent.com", "docs.google.com"];
+
+// Same limits for fetches that run inside the page, where the worker's Chrome reaches loopback
+// and the cluster like any process in the pod, so card URLs get the same host allowlist.
+// Interpolated into page.evaluate sources as `(<this>)(src, fallbackType, hosts, init)`;
+// resolves to { mimeType, base64 } or null. A refusal goes to the console, which the worker
+// forwards to reportRefused.
+export const READ_ASSET_IN_PAGE = `async (src, fallbackType, hosts, init) => {
+  let u;
+  try {
+    u = new URL(src);
+  } catch (e) {
+    return null;
+  }
+  const h = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || u.port || u.username || u.password ||
+      !hosts.some((d) => h === d || h.endsWith("." + d))) {
+    console.warn("[asset-refused] " + u.href);
+    return null;
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ${TIMEOUT_MS});
   try {

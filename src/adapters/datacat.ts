@@ -1,6 +1,6 @@
 import { isJanitorHost, JANITOR_AVATARS } from "./janitor-host";
 import type { Page } from "rebrowser-puppeteer-core";
-import { READ_ASSET_IN_PAGE } from "./asset-fetch";
+import { JANITOR_ASSET_HOSTS, READ_ASSET_IN_PAGE } from "./asset-fetch";
 import type {
   SkippedLorebook,
   UniformCard,
@@ -63,7 +63,7 @@ const FETCH_IN_PAGE = `(async (id) => {
     const src = /^https?:/.test(avatarUrl)
       ? avatarUrl
       : ${JSON.stringify(JANITOR_AVATARS)} + avatarUrl;
-    const got = await readAsset(src, "image/webp");
+    const got = await readAsset(src, "image/webp", ${JSON.stringify(JANITOR_ASSET_HOSTS)});
     if (got) avatar = { name: "avatar", ...got };
   }
   return {

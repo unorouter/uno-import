@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fetchPerchance, matchesPerchance } from "../adapters/perchance";
 import type { Browser, Page } from "rebrowser-puppeteer-core";
 import { launchBrowser } from "./browser";
+import { reportRefused } from "../adapters/asset-fetch";
 import * as datacat from "../adapters/datacat";
 import * as png from "../adapters/png-sources";
 import {
@@ -257,6 +258,11 @@ async function launch(): Promise<Page> {
   // Work on our own tab, not Chrome's startup tab.
   newPage = async () => {
     const fresh = await b.newPage();
+    // The in-page asset reader reports refused targets on the console.
+    fresh.on("console", (m) => {
+      const text = m.text();
+      if (text.startsWith("[asset-refused] ")) reportRefused(text.slice(16));
+    });
     // Confirm datacat's 18+ gate before their scripts run. Its Exit button sets
     // location to disney.com, so an unconfirmed overlay that gets clicked walks
     // the tab off the site about a second after the load succeeds; every
