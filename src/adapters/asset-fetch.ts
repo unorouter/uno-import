@@ -77,8 +77,8 @@ export async function fetchText(
   }
 }
 
-// Asset hosts per source. Assets are downloaded here, never inside the browser, whose Chrome
+// Asset hosts per source, "*." for subdomains. Assets are downloaded here, never inside the browser, whose Chrome
 // reaches loopback and the cluster like any process in the pod.
 export const RISU_ASSET_HOSTS = ["sv.risuai.xyz", "realm.risuai.net"];
-export const JANITOR_ASSET_HOSTS = ["janitorai.com", "janitorsunite.b-cdn.net", "datacat.run"];
-export const GOOGLE_DOCS_ASSET_HOSTS = ["googleusercontent.com", "docs.google.com"];
+export const JANITOR_ASSET_HOSTS = ["janitorsunite.b-cdn.net", "janitorai.com", "*.janitorai.com", "datacat.run", "*.datacat.run"];
+export const GOOGLE_DOCS_ASSET_HOSTS = ["*.googleusercontent.com", "docs.google.com"];
