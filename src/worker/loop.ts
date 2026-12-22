@@ -77,7 +77,12 @@ const ATTEMPTS_PER_PAGE = 8;
 // Failures that are the upstream's answer rather than the exit's, so a reroll
 // cannot change them.
 const PERMANENT =
-  /^(datacat: (character not indexed|downloads disabled by creator|creator account dormant)|janitorai: (lorebook has no importable|script is empty)|(\w+: )?no character id in url)/;
+  /^(datacat: (character not indexed|downloads disabled by creator|creator account dormant)|janitorai: (lorebook has no importable|lorebook is private|script is empty)|google-docs: (document is not public|no importable content)|chub: lorebook has no entries|perchance: (empty character|character file too large)|png carries no character card|unsupported source)|\bin url$|\b(404|410)$/;
+// Failures another exit can fix: a blocked, challenged or broken connection.
+const EXIT_FAULT =
+  /navigation to|landed on|page drifted|\b(0|401|403|407|408|429|5\d\d)\b|time(d )?out|net::|context|detached|target closed|protocol error|fetch failed|socket|econn/i;
+// Any other answer that repeats on this many working exits is the source's own.
+const SAME_ANSWER_LIMIT = 3;
 
 // Swapping tabs alone did not hold memory: on 2026-11-04 the container went from
 // 436MB to its 3Gi limit in an hour of SUCCESSFUL jobs (the swap above only ran
@@ -140,10 +145,11 @@ const DEAD_AFTER_CONSECUTIVE_JOB_FAILURES = 5;
 // "Initialization Sequence Completed"), gluetun restarted itself 119 times, and
 // jobs queued for hours behind a worker that never took another one.
 //
-// So track failing ATTEMPTS too. A rolled exit that cannot reach the open web
-// is not a challenged exit, it is no egress at all, and no number of rerolls
-// fixes a namespace whose default route is gone.
-const DEAD_AFTER_CONSECUTIVE_ATTEMPT_FAILURES = 12;
+// So track attempts that found no working exit too. Counting every failed attempt
+// let one dead link restart the pod and drop everyone's queue (9 times in the week to
+// 2026-12-21): only an exit that cannot load a page says the tunnel is gone. Each
+// search already tries ROLLS_PER_ATTEMPT + 1 exits.
+const DEAD_AFTER_CONSECUTIVE_ATTEMPT_FAILURES = 4;
 let attemptFailStreak = 0;
 
 export const egressHealthy = () =>
@@ -345,6 +351,8 @@ export async function startWorker() {
     const deadline =
       Date.now() + (alone ? JOB_DEADLINE_MS : BUSY_JOB_DEADLINE_MS);
     let lastError = "";
+    let sameAnswer = 0;
+    let exitWorks = true;
     for (let attempt = 1; ; attempt++) {
       try {
         queue.finish(
@@ -355,7 +363,9 @@ export async function startWorker() {
         attemptFailStreak = 0;
         break;
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        const message = err instanceof Error ? err.message : String(err);
+        sameAnswer = message === lastError ? sameAnswer + 1 : 1;
+        lastError = message;
         // These are fetched directly rather than through the page, so
         // their failures say something about the request and nothing about the
         // exit, and rerolling one would burn the whole deadline on a card that
@@ -366,14 +376,13 @@ export async function startWorker() {
         // A verdict the upstream gave us at HTTP 200 does not change on a
         // fresh exit, so rerolling one only delays the same answer to the
         // deadline.
-        const settled = PERMANENT.test(lastError);
-        // An upstream verdict says nothing about the tunnel, so it must not
-        // push the pod toward a restart.
-        if (!direct && !settled) attemptFailStreak++;
+        const settled =
+          PERMANENT.test(lastError) ||
+          (sameAnswer >= SAME_ANSWER_LIMIT && !EXIT_FAULT.test(lastError));
         if (Date.now() > deadline || direct || settled) {
-          // Only a job that exhausted its whole deadline counts: a permanent
+          // Only a job that ran out of time without a working exit counts: an
           // upstream verdict (private card, 404) says nothing about egress.
-          if (!direct && !settled) failStreak++;
+          if (!direct && !settled && !exitWorks) failStreak++;
           // Say WHICH deadline ran out. Giving up early because other callers
           // were waiting is a queue problem the user can retry out of, and it
           // reads nothing like the card being missing or private, so reporting
@@ -397,12 +406,15 @@ export async function startWorker() {
         // the pod to a restart instead of spending the deadline on dead time.
         if (!(await step("rotateVpn", rotateVpn))) {
           failStreak++;
+          attemptFailStreak++;
           queue.fail(job, `no egress: ${lastError}`);
           break;
         }
-        await step("findUsableExit", () =>
+        exitWorks = await step("findUsableExit", () =>
           findUsableExit(page!, ROLLS_PER_ATTEMPT),
         );
+        attemptFailStreak = exitWorks ? 0 : attemptFailStreak + 1;
+        if (exitWorks) failStreak = 0;
       }
     }
     await step("recycle", recycle);

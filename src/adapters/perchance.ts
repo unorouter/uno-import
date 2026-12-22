@@ -35,9 +35,28 @@ const get = (url: string) =>
   // fetch-ok: only called with the fixed uploads host
   fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
 
+// Anyone can upload a share file and gzip packs a thousand to one, so the unpacked
+// size is what has to be bounded.
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_LORE_BOOKS = 20;
+
 async function gunzipJson(res: Response): Promise<unknown> {
-  const stream = res.body!.pipeThrough(new DecompressionStream("gzip"));
-  return JSON.parse(await new Response(stream).text());
+  const reader = res
+    .body!.pipeThrough(new DecompressionStream("gzip"))
+    .getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    total += next.value.byteLength;
+    if (total > MAX_FILE_BYTES) {
+      void reader.cancel().catch(() => {});
+      throw new Error("perchance: character file too large");
+    }
+    chunks.push(next.value);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 async function fetchAvatar(url?: string): Promise<UniformAsset | undefined> {
@@ -86,7 +105,7 @@ export async function fetchPerchance(url: URL): Promise<ImportResult> {
   const greetings = (c.initialMessages ?? [])
     .filter((m) => m.author === "ai" && typeof m.content === "string")
     .map((m) => m.content!);
-  const entries = await fetchLoreEntries(c.loreBookUrls ?? []);
+  const entries = await fetchLoreEntries((c.loreBookUrls ?? []).slice(0, MAX_LORE_BOOKS));
   const code = String(c.customCode ?? "").trim();
 
   return {

@@ -15,6 +15,10 @@ import { evaluateOn } from "../worker/page-tools";
 // the whole document as plain HTML and no restriction applies to it, which is
 // the only reason any of this is readable.
 
+// All pictures of one document together: a result stays in memory until it is collected,
+// and a document can hold hundreds.
+const MAX_IMAGE_CHARS = 40 * 1024 * 1024;
+
 const DOC_ID = /\/document\/d\/([A-Za-z0-9_-]{20,})/;
 
 export const matchesGoogleDocs = (url: URL) =>
@@ -157,6 +161,7 @@ export async function fetchGoogleDoc(
 
   const out: ImportResult[] = [];
   const entries: UniformEntry[] = [];
+  let imageChars = 0;
   // Named for the document, which is what the reader recognises in a list.
   const docTitle = parsed?.title?.trim() || "Imported document";
   for (const item of items) {
@@ -169,9 +174,12 @@ export async function fetchGoogleDoc(
     if (numbered >= 2 && numbered >= item.lines.length / 2) continue;
 
     let avatar: UniformAsset | undefined;
-    if (item.images[0]) {
+    if (item.images[0] && imageChars < MAX_IMAGE_CHARS) {
       const image = await fetchImage(item.images[0], GOOGLE_DOCS_ASSET_HOSTS);
-      if (image) avatar = { name: "avatar", ...image };
+      if (image) {
+        imageChars += image.base64.length;
+        avatar = { name: "avatar", ...image };
+      }
     }
 
     const fields = item.lines.filter((l) => FIELD.test(l));

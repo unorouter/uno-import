@@ -65,6 +65,10 @@ export async function fetchLorebook(
   const rows = await fetchScripts(page, [id]);
   const row = rows[0];
 
+  // The site answers 404 for a private book; anything else is this exit being refused.
+  if (row && row.status !== 200 && row.status !== 404) {
+    throw new Error(`janitorai: lorebook answered ${row.status}`);
+  }
   if (row && row.status !== 200) {
     throw new Error("janitorai: lorebook is private or no longer exists");
   }
