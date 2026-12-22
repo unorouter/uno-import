@@ -158,8 +158,23 @@ spec:
       # package is private until flipped by hand in the web UI.
       imagePullSecrets:
         - name: uno-import-pull
-      # Lets dumb-init see chrome's orphans across containers in the pod.
-      shareProcessNamespace: true
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # The profile volume was written by root before Chrome got its own user.
+        - name: profile-owner
+          image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          command: ["chown", "-R", "10002:10002", "/profile"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL], add: [CHOWN, DAC_OVERRIDE] }
+          volumeMounts:
+            - { name: browser-profile, mountPath: /profile }
+          resources:
+            requests: { memory: 16Mi, cpu: 10m }
+            limits: { memory: 64Mi }
       containers:
         - name: vpn
           image: qmcgaw/gluetun:latest@sha256:659a07992600128046b359406a2259700076a5ec226a289a1ddd626bb9471860
@@ -245,35 +260,45 @@ spec:
           # pinned by build-local.sh; ArgoCD rolls it out. Never :latest, a
           # floating tag never changes the manifest so no deploy happens.
           image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          # Named one by one: the Secret also holds the VPN login, which only `vpn` needs.
           env:
             - name: API_TOKEN
               valueFrom:
                 { secretKeyRef: { name: uno-import-env, key: API_TOKEN } }
+            - name: JANITORAI_EMAIL
+              valueFrom:
+                { secretKeyRef: { name: uno-import-env, key: JANITORAI_EMAIL, optional: true } }
+            - name: JANITORAI_PASSWORD
+              valueFrom:
+                { secretKeyRef: { name: uno-import-env, key: JANITORAI_PASSWORD, optional: true } }
+            - name: SAUCEPAN_HANDLE
+              valueFrom:
+                { secretKeyRef: { name: uno-import-env, key: SAUCEPAN_HANDLE, optional: true } }
+            - name: SAUCEPAN_PASSWORD
+              valueFrom:
+                { secretKeyRef: { name: uno-import-env, key: SAUCEPAN_PASSWORD, optional: true } }
+            - name: BROWSER_URL
+              value: "http://127.0.0.1:9222"
+            - name: BROWSER_STATUS_URL
+              value: "http://127.0.0.1:4001"
             # Which origins may read a response from a browser. Not a secret and
             # not access control: the import endpoints take no token.
-            - name: BROWSER_PROFILE_DIR
-              value: "/profile"
             - name: CORS_ORIGINS
               value: "http://localhost:3000,https://unorouter.com,https://www.unorouter.com"
-          envFrom:
-            - secretRef: { name: uno-import-env }
           ports:
             - containerPort: 4000
-          # Chrome needs real shared memory; the 64MB default causes it to crash
-          # mid-render and orphan its process tree.
           volumeMounts:
-            - name: dshm
-              mountPath: /dev/shm
-            # Chrome's profile. Holds the JanitorAI session cookie, so a restart
-            # reuses the login instead of signing in again on a shared account.
-            - name: browser-profile
-              mountPath: /profile
+            - { name: api-tmp, mountPath: /tmp }
           resources:
-            # The worker restarts chrome past 60% of the limit (src/worker/loop.ts), so
-            # real use stays under about 1.8Gi and idles near 300Mi; the request covers the working
-            # set without overcommitting the spare node (512Mi on 3Gi overpacked one node into OOM).
-            requests: { memory: 768Mi, cpu: 200m }
-            limits: { memory: 3Gi }
+            requests: { memory: 192Mi, cpu: 100m }
+            limits: { memory: 1Gi }
           # exec, not httpGet: the kubelet probes the POD IP, and replies to it
           # route back out through the tunnel and never arrive, so an httpGet
           # probe times out against a server that answers fine on localhost. The
@@ -317,6 +342,35 @@ spec:
             timeoutSeconds: 8
             periodSeconds: 60
             failureThreshold: 5
+        # Chrome, alone with its profile. It renders pages from strangers without its own
+        # sandbox, so it gets no secret, no root and a user of its own.
+        - name: browser
+          image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          args: ["/app/uno-import", "browser"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10002
+            runAsGroup: 10002
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: BROWSER_PROFILE_DIR, value: /profile }
+          # Chrome needs real shared memory; the 64MB default causes it to crash
+          # mid-render and orphan its process tree.
+          volumeMounts:
+            - { name: dshm, mountPath: /dev/shm }
+            - { name: browser-tmp, mountPath: /tmp }
+            # Chrome's profile. Holds the JanitorAI session cookie, so a restart
+            # reuses the login instead of signing in again on a shared account.
+            - { name: browser-profile, mountPath: /profile }
+          resources:
+            # The worker restarts chrome past 60% of this limit (src/worker/loop.ts), so real use
+            # stays under about 1.5Gi and idles near 300Mi; the request covers the working set
+            # without overcommitting the spare node.
+            requests: { memory: 576Mi, cpu: 100m }
+            limits: { memory: 2560Mi }
       volumes:
         - name: gluetun-auth
           configMap: { name: uno-import-gluetun-auth }
@@ -324,5 +378,9 @@ spec:
           configMap: { name: uno-import-pia }
         - name: dshm
           emptyDir: { medium: Memory, sizeLimit: 1Gi }
+        - name: api-tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: browser-tmp
+          emptyDir: { sizeLimit: 1Gi }
         - name: browser-profile
           persistentVolumeClaim: { claimName: uno-import-profile }
