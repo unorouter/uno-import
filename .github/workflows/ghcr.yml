@@ -2,6 +2,10 @@ name: GHCR Image
 
 on:
   workflow_dispatch:
+  # Chrome is baked into the image and renders pages from strangers, so it is refreshed
+  # weekly even when no code changes.
+  schedule:
+    - cron: "30 8 * * 1"
   push:
     branches: [main]
     paths-ignore:
@@ -43,6 +47,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Chrome refresh key
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       # TypeScript compilation is checked by the Dockerfile's bun run build.
       # All service credentials are injected by Kubernetes at runtime.
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -50,6 +57,7 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          build-args: CHROME_WEEK=${{ steps.week.outputs.week }}
           outputs: type=image,name=ghcr.io/unorouter/uno-import,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=uno-import-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=uno-import-${{ matrix.arch }}

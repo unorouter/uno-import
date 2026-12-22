@@ -19,7 +19,9 @@ RUN bun build --compile --production --target=bun-linux-$([ "$TARGETARCH" = arm6
 FROM debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS prod
 ARG TARGETARCH
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# A new value every week: the cached layer kept one Chrome build for as long as it was hit.
+ARG CHROME_WEEK=dev
+RUN echo "chrome of $CHROME_WEEK" && apt-get update && apt-get install -y --no-install-recommends \
       wget curl gnupg ca-certificates xvfb dumb-init \
   && if [ "$TARGETARCH" = arm64 ]; then \
        apt-get install -y --no-install-recommends chromium; \
