@@ -163,7 +163,7 @@ spec:
       initContainers:
         # The profile volume was written by root before Chrome got its own user.
         - name: profile-owner
-          image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          image: ghcr.io/unorouter/uno-import:df0cf722afd94b0e3dbce3bbd55d016ab84158da@sha256:c4fa5ca564a4cee599769a14c38fa8c7132fa25cbc32935f8a66740276540e18
           command: ["chown", "-R", "10002:10002", "/profile"]
           securityContext:
             runAsUser: 0
@@ -259,7 +259,7 @@ spec:
         - name: api
           # pinned by build-local.sh; ArgoCD rolls it out. Never :latest, a
           # floating tag never changes the manifest so no deploy happens.
-          image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          image: ghcr.io/unorouter/uno-import:df0cf722afd94b0e3dbce3bbd55d016ab84158da@sha256:c4fa5ca564a4cee599769a14c38fa8c7132fa25cbc32935f8a66740276540e18
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
@@ -345,7 +345,7 @@ spec:
         # Chrome, alone with its profile. It renders pages from strangers without its own
         # sandbox, so it gets no secret, no root and a user of its own.
         - name: browser
-          image: ghcr.io/unorouter/uno-import:8e8879b1c5321e7c4acfca7d67cca903ec8c9e9a@sha256:15d538248b9a48cac7cf0251a9fa41d710bc193a8b0ee8cb66941697613ee49e
+          image: ghcr.io/unorouter/uno-import:df0cf722afd94b0e3dbce3bbd55d016ab84158da@sha256:c4fa5ca564a4cee599769a14c38fa8c7132fa25cbc32935f8a66740276540e18
           args: ["/app/uno-import", "browser"]
           securityContext:
             runAsNonRoot: true
