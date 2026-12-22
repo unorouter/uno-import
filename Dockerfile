@@ -10,7 +10,7 @@ COPY scripts ./scripts
 # every generated client type is `unknown`.
 RUN bun run build
 ARG TARGETARCH
-RUN bun build --compile --production --target=bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) src/elysia.ts --outfile /app/uno-import
+RUN bun build --compile --production --target=bun-linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) src/main.ts --outfile /app/uno-import
 
 # Runtime: one compiled binary, no bun, no node_modules. Not distroless: this drives
 # a REAL chrome under xvfb (the challenge these sites serve is what a stock headless

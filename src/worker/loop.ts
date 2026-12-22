@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
 import { fetchPerchance, matchesPerchance } from "../adapters/perchance";
 import type { Browser, Page } from "rebrowser-puppeteer-core";
-import { launchBrowser } from "./browser";
+import { openBrowser } from "./browser";
 import * as datacat from "../adapters/datacat";
 import * as png from "../adapters/png-sources";
 import {
@@ -243,20 +242,22 @@ async function runJob(job: queue.Job): Promise<ImportResults> {
   return [card];
 }
 
-// cgroup v2 on Talos; null when unlimited or unreadable, which disables the guard.
-function memoryShare(): number | null {
+// How full the browser container is, by its own account; null disables the guard.
+async function memoryShare(): Promise<number | null> {
+  const url = process.env.BROWSER_STATUS_URL;
+  if (!url) return null;
   try {
-    const max = readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim();
-    if (max === "max") return null;
-    const current = readFileSync("/sys/fs/cgroup/memory.current", "utf8");
-    return Number(current) / Number(max);
+    // fetch-ok: fixed loopback URL of our own browser container
+    const res = await fetch(url, { signal: AbortSignal.timeout(3_000) });
+    const body: { memoryShare?: unknown } = await res.json();
+    return typeof body.memoryShare === "number" ? body.memoryShare : null;
   } catch {
     return null;
   }
 }
 
 async function launch(): Promise<Page> {
-  const b = await launchBrowser();
+  const b = await openBrowser();
   browser = b;
   registerBrowserForShutdown(b);
 
@@ -277,12 +278,20 @@ async function launch(): Promise<Page> {
     return fresh;
   };
   const fresh = await newPage();
+  // Chrome outlives a restart of this container, and so would its old tabs.
+  for (const old of await b.pages())
+    if (old !== fresh) await old.close().catch(() => {});
   page = fresh;
   return fresh;
 }
 
 async function recycle() {
-  const share = memoryShare();
+  if (browser && !browser.connected) {
+    console.warn("[worker] chrome is gone, connecting to the next one");
+    await step("launch", launch);
+    return;
+  }
+  const share = await memoryShare();
   if (share !== null && share > BROWSER_RESTART_AT) {
     console.warn(
       `[worker] memory at ${Math.round(share * 100)}% of the limit, restarting chrome`,
@@ -290,6 +299,8 @@ async function recycle() {
     try {
       await step("browser.close", async () => browser?.close());
     } catch {}
+    // let the old Chrome give up its port, or the next connect reaches the dying one
+    await sleep(3000);
     await step("launch", launch);
     return;
   }

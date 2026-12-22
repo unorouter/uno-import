@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { Elysia } from "elysia";
 
 // The pod's own view of its network, which no route from outside can see: the VPN
@@ -24,16 +22,15 @@ async function probe(url: string, timeoutMs: number): Promise<Probe> {
 }
 
 async function browserTargets() {
-  const dir = process.env.BROWSER_PROFILE_DIR;
-  if (!dir) return { error: "BROWSER_PROFILE_DIR is not set" };
+  const base = process.env.BROWSER_URL;
+  if (!base) return { error: "BROWSER_URL is not set" };
   try {
-    const port = (await readFile(join(dir, "DevToolsActivePort"), "utf8")).split("\n")[0].trim();
-    // fetch-ok: port read from Chrome's own DevToolsActivePort file
-    const res = await fetch(`http://127.0.0.1:${port}/json`, {
+    // fetch-ok: fixed loopback URL of our own browser container
+    const res = await fetch(`${base}/json`, {
       signal: AbortSignal.timeout(5_000),
     });
     const list: Array<{ type?: string; url?: string }> = await res.json();
-    return { port, targets: list.map((t) => ({ type: t.type, url: t.url })) };
+    return { targets: list.map((t) => ({ type: t.type, url: t.url })) };
   } catch (err) {
     return { error: String(err) };
   }

@@ -32,30 +32,52 @@ async function ensureDisplay() {
   for (let i = 0; i < 50 && !existsSync(socket); i++) await sleep(200);
 }
 
-const launchWith = (userDataDir?: string) =>
+const launchWith = (userDataDir?: string, port?: number) =>
   puppeteer.launch({
     headless: false,
     executablePath: CHROME_PATHS.find((p) => existsSync(p)),
     userDataDir,
     defaultViewport: null,
-    args: ["--no-sandbox", "--window-size=1920,1080", "--lang=en-US"],
+    args: [
+      "--no-sandbox",
+      "--window-size=1920,1080",
+      "--lang=en-US",
+      ...(port ? [`--remote-debugging-port=${port}`] : []),
+    ],
   });
 
 // The profile keeps cf_clearance and the JanitorAI session across restarts.
-export async function launchBrowser(): Promise<Browser> {
+export async function launchBrowser(port?: number): Promise<Browser> {
   await ensureDisplay();
   const dir = process.env.BROWSER_PROFILE_DIR;
-  if (!dir) return launchWith();
+  if (!dir) return launchWith(undefined, port);
   // The volume outlives the container, and Chrome refuses a profile whose
   // Singleton lock names a dead process.
   for (const lock of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
     rmSync(join(dir, lock), { force: true });
   }
   try {
-    return await launchWith(dir);
+    return await launchWith(dir, port);
   } catch (err) {
     console.warn(`[browser] profile ${dir} failed (${err}), launching without`);
-    return launchWith();
+    return launchWith(undefined, port);
+  }
+}
+
+const CONNECT_TIMEOUT_MS = 120_000;
+
+// The Chrome of the browser container, or one of our own where BROWSER_URL is not set (dev).
+export async function openBrowser(): Promise<Browser> {
+  const browserURL = process.env.BROWSER_URL;
+  if (!browserURL) return launchBrowser();
+  const deadline = Date.now() + CONNECT_TIMEOUT_MS;
+  for (;;) {
+    try {
+      return await puppeteer.connect({ browserURL, defaultViewport: null });
+    } catch (err) {
+      if (Date.now() > deadline) throw err;
+      await sleep(1000);
+    }
   }
 }
 

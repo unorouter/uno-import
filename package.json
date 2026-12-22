@@ -3,8 +3,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "bun src/elysia.ts",
-    "dev": "bun --watch src/elysia.ts",
+    "start": "bun src/main.ts",
+    "dev": "bun --watch src/main.ts",
     "typecheck": "tsc --noEmit",
     "prettier": "prettier -w .",
     "build": "bun scripts/check-fetch.ts && tsc"
